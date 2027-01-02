@@ -1,0 +1,64 @@
+name: AnimeLog
+options:
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  base:
+    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    SWIFT_VERSION: "5.0"
+    # the gradle preBuildScript reads and writes outside the repo (Gradle caches)
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+targets:
+  AnimeLog:
+    type: application
+    platform: iOS
+    sources:
+      - path: iosApp/Source
+    dependencies:
+      - framework: shared/build/bin/iosArm64/releaseFramework/AnimeLogShared.framework
+        embed: false
+      - sdk: AuthenticationServices.framework
+      - sdk: Security.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.animelog
+        PRODUCT_NAME: AnimeLog
+        GENERATE_INFOPLIST_FILE: "NO"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        FRAMEWORK_SEARCH_PATHS:
+          - "$(inherited)"
+          - "$(SRCROOT)/shared/build/bin/iosArm64/releaseFramework"
+    info:
+      path: iosApp/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: $(PRODUCT_NAME)
+        # Bump on every delivery (the Android version is in gradle.properties)
+        CFBundleShortVersionString: "1.0.3"
+        CFBundleVersion: "4"
+        UILaunchScreen: {}
+        # Compose Multiplatform checks this key at launch (PlistSanityCheck) and crashes without it
+        CADisableMinimumFrameDurationOnPhone: true
+    preBuildScripts:
+      - name: Build Kotlin framework (AnimeLogShared) and Compose resources
+        shell: /bin/bash
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          cd "$SRCROOT"
+          export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home)}"
+          # minimal environment: Xcode's SDKROOT etc. confuse the Gradle / Kotlin host tools.
+          env -i HOME="$HOME" PATH="$PATH" JAVA_HOME="$JAVA_HOME" \
+            /bin/sh ./gradlew :shared:linkReleaseFrameworkIosArm64 :shared:assembleIosArm64MainResources --no-daemon
+    postBuildScripts:
+      # The framework doesn't carry composeResources; vectorResource reads mainBundle/compose-resources
+      - name: Copy Compose resources
+        shell: /bin/bash
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          SRC="$SRCROOT/shared/build/generated/compose/resourceGenerator/assembledResources/iosArm64Main"
+          DST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/compose-resources"
+          rm -rf "$DST" && mkdir -p "$DST"
+          cp -R "$SRC/." "$DST/"
+          echo "copied $(find "$DST" -type f | wc -l | tr -d ' ') compose resources"
